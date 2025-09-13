@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Hydra Meeting Cost Meter</title>
+  <meta name="theme-color" content="#34d399" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <style>
+    :root{ --bg:#0a0f0c; --panel:#0f1713; --ink:#e9f7ef; --sub:#9bd7b6; --brand:#34d399; --accent:#22c55e; --danger:#ff7070; --muted:#0d1411; --stroke:#173c2b }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Ubuntu,Arial,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+    .wrap{max-width:1100px;margin:24px auto;padding:0 16px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{font-size:22px;margin:0;font-weight:800;letter-spacing:.2px}
+    .panel{background:var(--panel);border:1px solid var(--stroke);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .grid{display:grid;gap:12px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .controls{padding:12px}
+    button{appearance:none;border:1px solid var(--stroke);background:linear-gradient(180deg,#0f1a15,#0c160f);color:var(--ink);padding:10px 14px;border-radius:12px;cursor:pointer;font-weight:700}
+    button:hover{filter:brightness(1.08)}
+    button.primary{background:linear-gradient(180deg,#165a3c,#11492f);border-color:#1f7a52}
+    button.success{background:linear-gradient(180deg,#134529,#0f3922);border-color:#1e6d46}
+    button.warn{background:linear-gradient(180deg,#4a1d25,#39171d);border-color:#7a2d39}
+    button.ghost{background:transparent;border-color:var(--stroke)}
+    button.danger{background:linear-gradient(180deg,#5a2323,#431a1a);border-color:#883333}
+    input, select{width:100%;background:#0a150f;color:var(--ink);border:1px solid var(--stroke);border-radius:10px;padding:8px}
+    label.small{font-size:12px;color:var(--sub)}
+    .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;padding:12px}
+    .card{background:var(--muted);border:1px solid var(--stroke);border-radius:14px;padding:12px;position:relative;text-align:center}
+    .card h3{margin:0 0 6px 0;font-size:13px;color:var(--sub);font-weight:700}
+    .big{font-size:36px;font-weight:900;letter-spacing:.3px}
+    .emph{font-size:56px;color:var(--brand)}
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace}
+    .ticker.running{box-shadow:0 0 0 2px rgba(34,197,94,.25), 0 0 60px rgba(34,197,94,.12) inset}
+    .ticker.overdue{animation:flash 0.9s linear infinite; border-color:var(--danger)!important}
+    @keyframes flash { 0%,60%{filter:brightness(1.18)} 61%,100%{filter:brightness(0.92)} }
+    table{width:100%;border-collapse:separate;border-spacing:0 8px}
+    thead th{font-size:12px;color:var(--sub);font-weight:800;text-align:left;padding:0 8px}
+    tbody td{background:var(--muted);border:1px solid var(--stroke);padding:8px;border-radius:10px}
+    .section{padding:12px}
+    .split{display:grid;grid-template-columns:1.2fr .8fr;gap:12px}
+    @media (max-width:900px){.split{grid-template-columns:1fr}}
+    .pill{display:inline-block;padding:4px 8px;border:1px solid var(--stroke);border-radius:999px;color:var(--ink);font-size:12px}
+    .footer{padding:12px;color:var(--sub);font-size:12px}
+    .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+    .nowrap{white-space:nowrap}
+    .modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(6,10,8,.6);backdrop-filter:blur(4px);padding:20px;z-index:20}
+    .modal.open{display:grid}
+    .modal .dialog{max-width:1000px;width:100%;background:var(--panel);border:1px solid var(--stroke);border-radius:18px;box-shadow:0 40px 120px rgba(0,0,0,.4);display:flex;flex-direction:column;max-height:90vh}
+    .dialog header{padding:14px 16px;border-bottom:1px solid var(--stroke);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--panel);z-index:5}
+    .dialog .body{padding:16px;overflow:auto}
+    .dialog h2{margin:0;font-size:18px}
+    .toolbar{display:flex;gap:8px;align-items:center}
+    .tag{background:#0b1712;border:1px solid var(--stroke);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--sub)}
+    .center{text-align:center}
+    .item input, .item select{margin-right:6px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Meeting Cost Meter <span class="pill">GBP</span></h1>
+      <div class="small" style="color:var(--sub)">Estimates only — not payroll</div>
+    </header>
+
+    <div class="grid">
+      <div class="panel controls">
+        <div class="row">
+          <div style="display:flex;align-items:center;gap:8px">
+            <label class="small" for="meetingMins">Meeting length (mins)</label>
+            <input id="meetingMins" type="number" min="1" step="1" placeholder="e.g. 30" style="width:120px" />
+          </div>
+          <button id="startBtn" class="primary">Start</button>
+          <button id="pauseBtn" class="ghost">Pause</button>
+          <button id="resetBtn" class="danger">Reset</button>
+          <div style="flex:1"></div>
+          <select id="presetSelect" style="max-width:260px">
+            <option value="">Add attendee from preset…</option>
+          </select>
+          <button id="addPresetBtn" class="success">Add</button>
+          <button id="settingsBtn" class="ghost">Settings</button>
+        </div>
+        <div class="row" style="font-size:12px;color:var(--sub)">
+          <div>Private pay details live in <b>Settings</b>. Public view shows only names and roles.</div>
+        </div>
+      </div>
+
+      <div class="panel kpi">
+        <div class="card ticker" id="tickerCard">
+          <h3>Total so far</h3>
+          <div class="emph mono" id="total">£0.00</div>
+          <div class="small" id="elapsed">00:00</div>
+          <div class="small" id="overrunLine" style="display:none;color:var(--danger);font-weight:800"></div>
+        </div>
+        <div class="card"><h3>Team rate / hr</h3><div class="big mono" id="rateHr">£0.00</div></div>
+        <div class="card"><h3>Team rate / min</h3><div class="big mono" id="rateMin">£0.00</div></div>
+        <div class="card"><h3>Team rate / sec</h3><div class="big mono" id="rateSec">£0.0000</div></div>
+      </div>
+
+      <div class="split">
+        <div class="panel section">
+          <h2 style="margin:0 0 8px 0;font-size:16px">Attendees</h2>
+          <div class="small" id="attendeeCount" style="color:var(--sub)">0 attendees</div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:24px"></th>
+                <th>Name/Role</th>
+                <th>Preset</th>
+                <th style="width:80px">Remove</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPublic"></tbody>
+          </table>
+        </div>
+
+        <div class="panel section">
+          <h2 style="margin:0 0 8px 0;font-size:16px">Projections</h2>
+          <div class="totals small" style="color:var(--sub)">
+            <div><span>15 mins:</span> <span class="mono nowrap" id="p15">£0.00</span></div>
+            <div><span>30 mins:</span> <span class="mono nowrap" id="p30">£0.00</span></div>
+            <div><span>60 mins:</span> <span class="mono nowrap" id="p60">£0.00</span></div>
+            <div><span>90 mins:</span> <span class="mono nowrap" id="p90">£0.00</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer panel">
+        Privacy: everything runs locally in your browser. Avoid sensitive names if sharing. Results are estimates, not payroll.
+      </div>
+    </div>
+  </div>
+
+  <!-- PIN modal -->
+  <div class="modal" id="pinModal" aria-hidden="true">
+    <div class="dialog" style="max-width:420px">
+      <header><h2>Enter Settings PIN</h2></header>
+      <div class="body center">
+        <p class="small" style="color:var(--sub)">Settings contain sensitive compensation info.</p>
+        <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="6-digit PIN" style="max-width:200px" />
+        <div class="row" style="justify-content:center;margin-top:10px">
+          <button id="pinSubmit" class="primary">Unlock</button>
+          <button id="pinCancel" class="ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings modal (private area) -->
+  <div class="modal" id="settingsModal" aria-hidden="true">
+    <div class="dialog">
+      <header>
+        <div class="toolbar">
+          <h2>Settings</h2>
+          <span class="tag">Hidden area — compensation & presets</span>
+        </div>
+        <div class="row" style="justify-content:flex-end">
+          <button id="closeSettings" class="ghost">Close</button>
+        </div>
+      </header>
+      <div class="body">
+        <div class="split">
+          <div class="panel section">
+            <h3 style="margin:0 0 8px 0">Global</h3>
+            <div class="row">
+              <div style="flex:1">
+                <label class="small">Overhead multiplier</label>
+                <input type="number" id="overhead" step="0.01" min="1" value="1.3" />
+              </div>
+              <div style="flex:1">
+                <label class="small">Hours per year (salary → hourly)</label>
+                <input type="number" id="hoursPerYear" step="1" min="1" value="1820" />
+              </div>
+            </div>
+            <div class="row">
+              <div style="flex:1">
+                <label class="small">VAT</label>
+                <div class="row">
+                  <label class="small" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="vatToggle" /> Apply VAT</label>
+                  <input type="number" id="vatRate" step="0.1" min="0" value="20" style="max-width:120px" />
+                  <div class="small" style="display:flex;align-items:center">%</div>
+                </div>
+              </div>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <div>
+                <label class="small">Change Settings PIN</label>
+                <div class="row">
+                  <input id="pinChange" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="New 4–8 digit PIN" style="max-width:200px" />
+                  <button id="pinSave" class="success">Save PIN</button>
+                </div>
+                <div class="small" style="color:var(--sub)">Current default: 782849</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel section">
+            <h3 style="margin:0 0 8px 0">Profile presets</h3>
+            <div class="small" style="color:var(--sub)">Create roles with pay that can be picked from the front-end without revealing numbers.</div>
+            <div id="profiles" class="list" style="margin-top:8px"></div>
+            <div class="row" style="margin-top:8px"><button id="addProfile" class="success">Add profile</button></div>
+
+            <h3 style="margin:12px 0 8px 0">Add attendee (custom)</h3>
+            <div class="row">
+              <input id="customName" placeholder="Name/Role" style="max-width:180px" />
+              <input id="customComp" placeholder="Compensation (e.g., £50k, 400/day, 50/hr)" style="max-width:280px" />
+              <select id="customType" style="max-width:120px">
+                <option value="annual" selected>Annual</option>
+                <option value="day">Day</option>
+                <option value="hour">Hour</option>
+              </select>
+              <button id="customAdd" class="success">Add attendee</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel section" style="margin-top:12px">
+          <h3 style="margin:0 0 8px 0">Attendees (detailed)</h3>
+          <div class="small" style="color:var(--sub)">Compensation and per-rate figures are visible here only.</div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:24px"></th>
+                <th>Name/Role</th>
+                <th>Preset</th>
+                <th>Compensation</th>
+                <th>Type</th>
+                <th>£/hr (incl OH)</th>
+                <th>£/min</th>
+                <th>£/sec</th>
+                <th style="width:80px">Remove</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPrivate"></tbody>
+          </table>
+        </div>
+
+        <div class="row" style="justify-content:flex-end;margin-top:8px">
+          <button id="copyMd" class="ghost">Copy Markdown</button>
+          <button id="copyCsv" class="ghost">Copy CSV</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // ====== PWA bootstrap (single-file: manifest + service worker via Blob URLs) ======
+  (function pwa(){
+    const icon192 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABb0P4QAAAACXBIWXMAAAsSAAALEgHS3X78AAABmUlEQVR4nO3QMQEAAAgDINc/9GEswYx0y6Cw0wAAAJyX1i0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8bO3gAgmVf2bYAAAAASUVORK5CYII=';
+    const icon512 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAACXBIWXMAAAsSAAALEgHS3X78AAACBElEQVR4nO3QMQEAAAgDINc/9GEswYx0y6Cw0wAAAJyX1i0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8bO3gAgmVf2bYAAAAASUVORK5CYII=';
+    const manifest = {
+      name: 'Hydra Meeting Cost Meter', short_name: 'Hydra Meter', description: 'Private, PIN-protected meeting cost meter in £',
+      start_url: '.', scope: '.', display: 'standalone', background_color: '#0a0f0c', theme_color: '#34d399',
+      icons: [ {src: icon192, sizes:'192x192', type:'image/png'}, {src: icon512, sizes:'512x512', type:'image/png'} ]
+    };
+    const manURL = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'}));
+    const link = document.createElement('link'); link.rel = 'manifest'; link.href = manURL; document.head.appendChild(link);
+
+    if ('serviceWorker' in navigator) {
+      const swCode = `const CACHE='hydra-meter-v1';self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./'])))});self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.map(k=>k!==CACHE&&caches.delete(k)))))});self.addEventListener('fetch',e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(resp=>{if(e.request.method==='GET'&&resp.status===200){const cl=resp.clone();caches.open(CACHE).then(c=>c.put(e.request,cl));}return resp;}).catch(()=>r)))})`;
+      const swURL = URL.createObjectURL(new Blob([swCode], {type:'text/javascript'}));
+      window.addEventListener('load', ()=> navigator.serviceWorker.register(swURL));
+    }
+  })();
+
+  // ===== Utilities =====
+  const fmtGBP = new Intl.NumberFormat('en-GB', { style:'currency', currency:'GBP' });
+  const fmt02 = (n)=> n.toString().padStart(2,'0');
+  const clamp = (n,min,max)=> Math.max(min, Math.min(max, n));
+  function parseMoneyish(input){ if (input == null) return 0; let s = String(input).trim().toLowerCase(); if (!s) return 0; s = s.replace(/[\,\s£]/g,''); s = s.replace(/(\d+(?:\.\d+)?)k\b/, (_,n)=> String(parseFloat(n)*1000)); s = s.replace(/(\d+(?:\.\d+)?)m\b/, (_,n)=> String(parseFloat(n)*1000000)); const m = s.match(/^[+-]?(?:\d+\.?\d*|\.\d+)/); return m ? parseFloat(m[0]) : 0; }
+  function hms(ms){ const t = Math.floor(ms/1000); const s = t%60; const m = Math.floor(t/60)%60; const h = Math.floor(t/3600); return (h>0? `${h}:${fmt02(m)}:${fmt02(s)}` : `${fmt02(m)}:${fmt02(s)}`); }
+
+  // ===== State =====
+  const state = { running:false, startAt:null, accruedMs:0, targetMs:0, attendees: [], profiles: [], pin:'782849' };
+
+  // ===== Elements =====
+  const $ = (id)=> document.getElementById(id);
+  const tbodyPublic = $('tbodyPublic');
+  const tbodyPrivate = $('tbodyPrivate');
+  const startBtn = $('startBtn');
+  const pauseBtn = $('pauseBtn');
+  const resetBtn = $('resetBtn');
+  const settingsBtn = $('settingsBtn');
+  const meetingMinsEl = $('meetingMins');
+  const tickerCard = $('tickerCard');
+  const totalEl = $('total');
+  const elapsedEl = $('elapsed');
+  const overrunLine = $('overrunLine');
+  const rateHrEl = $('rateHr');
+  const rateMinEl = $('rateMin');
+  const rateSecEl = $('rateSec');
+  const p15 = $('p15'), p30 = $('p30'), p60 = $('p60'), p90 = $('p90');
+  const attendeeCount = $('attendeeCount');
+  const pinModal = $('pinModal'); const pinInput = $('pinInput'); const pinSubmit = $('pinSubmit'); const pinCancel = $('pinCancel');
+  const modal = $('settingsModal'); const closeSettings = $('closeSettings');
+  const overheadEl = $('overhead'); const hoursEl = $('hoursPerYear'); const vatToggle = $('vatToggle'); const vatRateEl = $('vatRate');
+  const profilesEl = $('profiles'); const addProfileBtn = $('addProfile');
+  const presetSelect = $('presetSelect'); const addPresetBtn = $('addPresetBtn');
+  const copyMdBtn = $('copyMd'); const copyCsvBtn = $('copyCsv');
+  const customName = $('customName'); const customComp = $('customComp'); const customType = $('customType'); const customAdd = $('customAdd');
+
+  // ===== Profiles =====
+  function uid(){ return (crypto?.randomUUID?.() || (Math.random().toString(36).slice(2)+Date.now())).toString(); }
+  function loadProfiles(){ try{ const raw = localStorage.getItem('mcm_profiles'); if (raw){state.profiles = JSON.parse(raw);} } catch{} if (!state.profiles || state.profiles.length===0){ state.profiles = [ { id: uid(), label:'Commercial Director', amount:'£50k', type:'annual' }, { id: uid(), label:'Delivery Director', amount:'£50k', type:'annual' }, ]; saveProfiles(false); } }
+  function saveProfiles(rerender){ localStorage.setItem('mcm_profiles', JSON.stringify(state.profiles)); refreshPresetSelect(); if (rerender) renderProfiles(); recalcAll(); renderPrivateAttendees(); }
+  function renderProfiles(){ profilesEl.innerHTML = ''; state.profiles.forEach((p, idx)=>{ const row = document.createElement('div'); row.className = 'item'; row.innerHTML = ` <input value="${p.label}" data-k="label" /> <input value="${p.amount}" data-k="amount" /> <select data-k="type"> <option value="annual" ${p.type==='annual'?'selected':''}>Annual</option> <option value="day" ${p.type==='day'?'selected':''}>Day</option> <option value="hour" ${p.type==='hour'?'selected':''}>Hour</option> </select> <button class="ghost" data-act="dup">Duplicate</button> <button class="warn" data-act="del">Delete</button>`; row.querySelectorAll('input,select').forEach(inp=>{ inp.addEventListener('input', ()=>{ const k = inp.getAttribute('data-k'); p[k] = inp.value; saveProfiles(false); }); inp.addEventListener('change', ()=>{ const k = inp.getAttribute('data-k'); p[k] = inp.value; saveProfiles(false); }); }); row.querySelector('[data-act="del"]').addEventListener('click', ()=>{ state.profiles = state.profiles.filter(x=>x!==p); saveProfiles(true); renderProfiles(); }); row.querySelector('[data-act="dup"]').addEventListener('click', ()=>{ state.profiles.splice(idx+1,0,{ id: uid(), label: p.label+' copy', amount: p.amount, type: p.type }); saveProfiles(true); renderProfiles(); }); profilesEl.appendChild(row); }); }
+  function refreshPresetSelect(){ presetSelect.innerHTML = '<option value="">Add attendee from preset…</option>' + state.profiles.map(p=>`<option value="${p.id}">${p.label}</option>`).join(''); }
+
+  // ===== Attendees =====
+  function addAttendeeFromPreset(profileId, name){ const prof = state.profiles.find(p=>p.id===profileId); if (!prof) return; const id = uid(); state.attendees.push({ id, name: name||prof.label, profileId }); renderPublicAttendees(); renderPrivateAttendees(); recalcAll(); }
+  function addAttendeeCustom(name, amount, type){ const id = uid(); const pid = uid(); state.profiles.push({ id: pid, label: name||'Custom', amount: amount||'0', type: type||'annual' }); saveProfiles(true); state.attendees.push({ id, name: name||'Custom', profileId: pid }); renderPublicAttendees(); renderPrivateAttendees(); recalcAll(); }
+  function removeAttendee(id){ state.attendees = state.attendees.filter(a=>a.id!==id); renderPublicAttendees(); renderPrivateAttendees(); recalcAll(); }
+  function renderPublicAttendees(){ tbodyPublic.innerHTML = ''; attendeeCount.textContent = `${state.attendees.length} attendee${state.attendees.length===1?'':'s'}`; state.attendees.forEach(a=>{ const tr = document.createElement('tr'); tr.innerHTML = `<td class="small">#</td><td><input value="${a.name||''}" data-k="name"/></td><td class="small">${(state.profiles.find(p=>p.id===a.profileId)||{}).label||''}</td><td><button class="warn" data-act="remove">Remove</button></td>`; tr.querySelector('[data-k="name"]').addEventListener('input', (e)=>{ a.name = e.target.value; renderPrivateAttendees(); }); tr.querySelector('[data-act="remove"]').addEventListener('click', ()=> removeAttendee(a.id)); tbodyPublic.appendChild(tr); }); }
+  function renderPrivateAttendees(){ tbodyPrivate.innerHTML = ''; state.attendees.forEach(a=>{ const prof = state.profiles.find(p=>p.id===a.profileId); const tr = document.createElement('tr'); tr.innerHTML = `<td class="small">#</td><td><input value="${a.name||''}" data-k="name"/></td><td><select data-k="profile">${state.profiles.map(p=>`<option value="${p.id}" ${p.id===a.profileId?'selected':''}>${p.label}</option>`).join('')}</select></td><td><input value="${prof?prof.amount:''}" data-k="amount"/></td><td><select data-k="type"><option value="annual" ${prof&&prof.type==='annual'?'selected':''}>Annual</option><option value="day" ${prof&&prof.type==='day'?'selected':''}>Day</option><option value="hour" ${prof&&prof.type==='hour'?'selected':''}>Hour</option></select></td><td class="mono" data-kpi="hourly">£0.00</td><td class="mono" data-kpi="perMin">£0.00</td><td class="mono" data-kpi="perSec">£0.0000</td><td><button class="warn" data-act="remove">Remove</button></td>`; tr.querySelector('[data-k="name"]').addEventListener('input', e=>{ a.name = e.target.value; renderPublicAttendees(); }); tr.querySelector('[data-k="profile"]').addEventListener('change', e=>{ a.profileId = e.target.value; recalcAll(); renderPublicAttendees(); renderPrivateAttendees(); }); tr.querySelector('[data-k="amount"]').addEventListener('input', e=>{ const p = state.profiles.find(p=>p.id===a.profileId); if (p){ p.amount = e.target.value; saveProfiles(false); }}); tr.querySelector('[data-k="type"]').addEventListener('change', e=>{ const p = state.profiles.find(p=>p.id===a.profileId); if (p){ p.type = e.target.value; saveProfiles(false); }}); tr.querySelector('[data-act="remove"]').addEventListener('click', ()=> removeAttendee(a.id)); tbodyPrivate.appendChild(tr); }); Array.from(tbodyPrivate.querySelectorAll('tr')).forEach(tr=>{ const profId = tr.querySelector('[data-k="profile"]').value; const p = state.profiles.find(x=>x.id===profId); const hourly = computeHourly(p); tr.querySelector('[data-kpi="hourly"]').textContent = fmtGBP.format(hourly); tr.querySelector('[data-kpi="perMin"]').textContent = fmtGBP.format(hourly/60); tr.querySelector('[data-kpi="perSec"]').textContent = (hourly/3600).toFixed(4); }); }
+
+  // ===== Computation =====
+  function computeHourly(profile){ const hoursPerYear = clamp(parseFloat(hoursEl.value)||1820, 1, 10000); const overhead = clamp(parseFloat(overheadEl.value)||1.3, 0, 100); if (!profile) return 0; const amount = parseMoneyish(profile.amount); let baseHr = 0; switch(profile.type){ case 'annual': baseHr = amount / hoursPerYear; break; case 'day': baseHr = amount / 8; break; case 'hour': baseHr = amount; break; } return baseHr * overhead; }
+  function teamHourly(){ return state.attendees.reduce((sum,a)=>{ const p = state.profiles.find(x=>x.id===a.profileId); return sum + computeHourly(p); }, 0); }
+  function recalcAll(){ const hr = teamHourly(); rateHrEl.textContent = fmtGBP.format(hr); rateMinEl.textContent = fmtGBP.format(hr/60); rateSecEl.textContent = (hr/3600).toFixed(4); p15.textContent = fmtGBP.format(hr*0.25); p30.textContent = fmtGBP.format(hr*0.5); p60.textContent = fmtGBP.format(hr*1); p90.textContent = fmtGBP.format(hr*1.5); }
+
+  function elapsedMs(){ return state.running ? state.accruedMs + (Date.now() - state.startAt) : state.accruedMs; }
+  function updateClock(){ const ms = elapsedMs(); elapsedEl.textContent = hms(ms); let cost = teamHourly() * (ms/3600000); if (vatToggle.checked){ cost *= (1 + clamp(parseFloat(vatRateEl.value)||20,0,100)/100); } totalEl.textContent = fmtGBP.format(cost); const tgt = state.targetMs; if (tgt>0 && ms>tgt){ const overMs = ms - tgt; const overCost = teamHourly() * (overMs/3600000) * (vatToggle.checked ? (1 + clamp(parseFloat(vatRateEl.value)||20,0,100)/100) : 1); overrunLine.style.display = 'block'; overrunLine.textContent = `Overspill: +${hms(overMs)} · +${fmtGBP.format(overCost)}`; tickerCard.classList.add('overdue'); } else { overrunLine.style.display = 'none'; tickerCard.classList.remove('overdue'); } }
+
+  // ===== Timer control =====
+  function start(){ const mins = parseInt(meetingMinsEl.value,10); if (!mins || mins<=0){ meetingMinsEl.focus(); meetingMinsEl.style.borderColor = 'var(--danger)'; meetingMinsEl.animate([{transform:'translateX(0)'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:180}); return; } meetingMinsEl.style.borderColor = 'var(--stroke)'; state.targetMs = mins * 60 * 1000; if (!state.running){ state.running = true; state.startAt = Date.now(); startBtn.disabled = true; pauseBtn.textContent = 'Pause'; tickerCard.classList.add('running'); } }
+  function pause(){ if (!state.running) return; state.accruedMs += Date.now() - state.startAt; state.running = false; startBtn.disabled = false; pauseBtn.textContent = 'Resume'; tickerCard.classList.remove('running'); }
+  function resume(){ if (state.running) return; state.running = true; state.startAt = Date.now(); startBtn.disabled = true; pauseBtn.textContent = 'Pause'; tickerCard.classList.add('running'); }
+  function reset(){ state.running = false; state.accruedMs = 0; state.startAt = null; startBtn.disabled = false; pauseBtn.textContent = 'Pause'; tickerCard.classList.remove('running'); overrunLine.style.display='none'; tickerCard.classList.remove('overdue'); updateClock(); }
+
+  // ===== Exports =====
+  function snapshot(){ const rows = state.attendees.map(a=>{ const p = state.profiles.find(x=>x.id===a.profileId); const hr = computeHourly(p); return { name:a.name, profile:p?.label||'', hourly:hr, perMin:hr/60, perSec:hr/3600 }; }); const teamHr = rows.reduce((s,r)=>s+r.hourly,0); const ms = elapsedMs(); let total = teamHr*(ms/3600000); const vatApplied = !!vatToggle.checked; const vatRate = clamp(parseFloat(vatRateEl.value)||20,0,100); const vatAmount = vatApplied? total*(vatRate/100):0; const grand = total+vatAmount; return { rows, teamHr, ms, total, vatApplied, vatRate, vatAmount, grand }; }
+  function copy(text){ navigator.clipboard.writeText(text); }
+  function toMarkdown(){ const s=snapshot(); const lines=[]; lines.push(`# Meeting Cost Summary`); lines.push(`- Elapsed: **${hms(s.ms)}**`); lines.push(`- Team rate/hr: **${fmtGBP.format(s.teamHr)}**`); lines.push(''); lines.push(`| Name | Profile |`); lines.push(`|---|---|`); s.rows.forEach(r=> lines.push(`| ${r.name} | ${r.profile} |`)); lines.push(''); lines.push(`Subtotal: **${fmtGBP.format(s.total)}**`); if (s.vatApplied) lines.push(`VAT (${s.vatRate}%): **${fmtGBP.format(s.vatAmount)}**`); lines.push(`**Total: ${fmtGBP.format(s.grand)}**`); return lines.join('\n'); }
+  function toCSV(){ const s=snapshot(); const header=['Name','Profile','Hourly(£,inclOH)','PerMinute(£)','PerSecond(£)','Elapsed','TeamRatePerHour(£)','Subtotal(£)','VATApplied','VATRate(%)','VATAmount(£)','Total(£)']; const rows=[header]; s.rows.forEach(r=> rows.push([r.name,r.profile,r.hourly.toFixed(2),r.perMin.toFixed(2),r.perSec.toFixed(4),hms(s.ms),s.teamHr.toFixed(2),s.total.toFixed(2),s.vatApplied,s.vatRate,s.vatAmount.toFixed(2),s.grand.toFixed(2)])); return rows.map(r=> r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n'); }
+  copyMdBtn?.addEventListener('click', ()=> copy(toMarkdown())); copyCsvBtn?.addEventListener('click', ()=> copy(toCSV()));
+
+  // ===== Settings PIN handling =====
+  function loadPin(){ try{ const p = localStorage.getItem('mcm_pin'); if (p) state.pin = p; } catch {} }
+  function savePin(p){ state.pin = p; try{ localStorage.setItem('mcm_pin', p); } catch {} }
+  settingsBtn.addEventListener('click', ()=>{ pinInput.value=''; pinModal.classList.add('open'); setTimeout(()=> pinInput.focus(), 50); });
+  pinCancel.addEventListener('click', ()=> pinModal.classList.remove('open'));
+  pinSubmit.addEventListener('click', ()=>{ if (pinInput.value === state.pin){ pinModal.classList.remove('open'); modal.classList.add('open'); } else { pinInput.style.borderColor='var(--danger)'; pinInput.animate([{transform:'translateX(0)'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:180}); } });
+  document.getElementById('pinSave').addEventListener('click', ()=>{ const nv = document.getElementById('pinChange').value.trim(); if (/^\d{4,8}$/.test(nv)){ savePin(nv); document.getElementById('pinChange').value=''; alert('PIN updated'); } else { alert('Enter 4–8 digits'); }});
+
+  // ===== Custom attendee adder =====
+  customAdd.addEventListener('click', ()=>{ addAttendeeCustom(customName.value, customComp.value, customType.value); customName.value=''; customComp.value=''; customType.value='annual'; });
+
+  // ===== Wiring =====
+  document.getElementById('closeSettings').addEventListener('click', ()=> modal.classList.remove('open'));
+  startBtn.addEventListener('click', start);
+  pauseBtn.addEventListener('click', ()=> state.running ? pause() : resume());
+  resetBtn.addEventListener('click', reset);
+  addProfileBtn.addEventListener('click', ()=>{ state.profiles.push({ id: uid(), label:'New role', amount:'£0', type:'annual' }); saveProfiles(true); renderProfiles(); });
+  addPresetBtn.addEventListener('click', ()=>{ const id=presetSelect.value; if (!id) return; addAttendeeFromPreset(id); presetSelect.value=''; });
+  overheadEl.addEventListener('input', recalcAll); hoursEl.addEventListener('input', recalcAll); vatToggle.addEventListener('change', recalcAll); vatRateEl.addEventListener('input', recalcAll);
+
+  // Tick 10×/sec
+  setInterval(updateClock, 100);
+
+  // ===== Init =====
+  (function init(){ loadPin(); loadProfiles(); refreshPresetSelect(); renderProfiles(); recalcAll(); updateClock(); })();
+  </script>
+</body>
+</html>
